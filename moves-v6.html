@@ -1,0 +1,1866 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>Three moves</title>
+<style>
+:root{
+  --bg:#0d1117; --ink:#e7e9ee; --dim:#7d8797; --line:#1d2733;
+  --accent:#e0b055; --blue:#7fb0e8; --panel:#131b25;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg);color:var(--ink);
+  font:400 14px/1.35 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;
+  -webkit-text-size-adjust:100%;
+  overflow:hidden;
+  overscroll-behavior:none;
+}
+.wrap{
+  position:relative;height:100svh;width:100%;
+  display:flex;flex-direction:column;gap:8px;
+  padding:calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));
+  max-width:560px;margin:0 auto;
+}
+.top{display:flex;align-items:baseline;justify-content:space-between;flex:0 0 auto;padding:0 2px}
+.who{font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.who b{color:var(--ink);font-weight:650}
+.sc{font:600 15px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.02em}
+.sc span{color:var(--dim);font-weight:400;font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-right:3px}
+.sc b{color:var(--accent)}
+.sc i{color:var(--blue);font-style:normal}
+.sc .sep{color:#2b3644;margin:0 8px}
+
+.fieldbox{flex:0 0 auto;display:flex;justify-content:center;align-items:flex-start;min-height:0;overflow:hidden}
+canvas{display:block;border-radius:12px;background:#0a0f15;border:1px solid var(--line);touch-action:none}
+
+/* ---- the plan ----
+   Three rows, one per move, in the order they will happen. The row you are
+   editing EXPANDS and holds its own type buttons, so the control is inside the
+   thing it controls. Before this the buttons lived in a separate row at the
+   bottom, and there was nothing on screen saying which move they applied to. */
+.plan{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
+.card{
+  border-radius:12px;border:1px solid var(--line);background:var(--panel);
+  overflow:hidden;
+  transition:border-color .12s linear,background .12s linear;
+}
+.card .head{
+  display:grid;grid-template-columns:26px 1fr auto auto;align-items:center;gap:9px;
+  min-height:48px;padding:0 12px;cursor:pointer;
+}
+.card .n{
+  width:24px;height:24px;border-radius:50%;border:1px solid #2b3644;
+  display:flex;align-items:center;justify-content:center;
+  font:700 12px/1 ui-monospace,Menlo,monospace;color:#68758a;
+}
+.card .ty{font-weight:650;font-size:15px}
+.card .ar{font-size:20px;line-height:1;color:var(--accent);font-weight:700}
+.card .st{font:600 12px/1 ui-monospace,Menlo,monospace;color:var(--dim);min-width:38px;text-align:right}
+.card.empty .ty{color:#4a5566;font-weight:400}
+.card.empty .ar,.card.empty .st{opacity:.3}
+.card.on{border-color:#3d5876;background:#182231}
+.card.on .n{border-color:#4d6b8c;color:var(--ink);background:#22303f}
+.card.fake{border-color:#6b4a1e;background:#241d10}
+
+/* The expanded editor, only on the active row. */
+.card .body{display:none;padding:0 12px 12px}
+.card.on .body{display:block}
+.card .kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:9px}
+.card .kinds button{
+  padding:11px 4px;border-radius:9px;border:1px solid var(--line);background:#0b1219;
+  color:var(--dim);font:600 12px/1 ui-sans-serif,system-ui,sans-serif;
+  letter-spacing:.05em;text-transform:uppercase;
+}
+.card .kinds button.on{background:#3a2f18;border-color:var(--accent);color:var(--accent)}
+/* Two gears, half the width each so they read as one choice, not a row of three. */
+.card .kinds.gears{grid-template-columns:repeat(2,1fr);margin-top:9px}
+.card .say{font-size:12px;color:#8d99a9;line-height:1.4}
+.card .say b{color:var(--ink);font-weight:650}
+
+/* A strength meter, so the number has a shape. */
+.card .meter{height:4px;border-radius:2px;background:#1b2532;overflow:hidden;margin-top:8px}
+.card .meter i{display:block;height:100%;background:var(--accent)}
+.card .bend{display:flex;gap:6px;margin-top:8px}
+.bend button{
+  flex:1;height:30px;border-radius:8px;border:1px solid var(--line);
+  background:#0b1219;color:var(--dim);font-size:12px;
+}
+.bend button:active,.bend button.on{background:#24384d;color:var(--ink)}
+.card .note{margin-top:7px;font-size:11.5px;color:#c9a86a;line-height:1.35}
+
+/* The types row is gone: the type buttons live inside the move they change. */
+.go{
+  margin-top:auto;padding:16px;border-radius:12px;border:0;
+  background:var(--accent);color:#1a1206;
+  font:700 14px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;
+  flex:0 0 auto;
+}
+.go:disabled{background:#232c38;color:#5a6675}
+
+/* The drive bar: how far up the pitch you are, and which round of the drive this
+   is. Without it a longer pitch reads as "nothing is happening". */
+.drive{flex:0 0 auto;display:flex;flex-direction:column;gap:5px;padding:0 2px}
+.drive .meta{display:flex;justify-content:space-between;align-items:baseline;
+  font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.drive .meta b{color:var(--ink);font-weight:650}
+.drive .rail{position:relative;height:4px;border-radius:2px;background:#1b2532;overflow:hidden}
+.drive .rail i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#6b5024,var(--accent))}
+
+/* ---- the door and the result ---- */
+.over-{
+  position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+  padding:22px;background:rgba(9,13,19,.9);backdrop-filter:blur(4px);
+}
+.over-.hidden{display:none}
+.cardbig{width:100%;max-width:380px;display:flex;flex-direction:column;gap:14px}
+.cardbig h1{margin:0;font:600 21px/1.25 ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
+.cardbig p{margin:0;color:var(--dim);font-size:13.5px;line-height:1.5}
+.cardbig p b{color:var(--ink);font-weight:650}
+.how{display:flex;flex-direction:column;gap:12px;margin:2px 0}
+.howrow{display:grid;grid-template-columns:42px 1fr;gap:11px;align-items:start}
+.howicon{
+  height:34px;border-radius:9px;border:1px solid var(--line);background:var(--panel);
+  display:flex;align-items:center;justify-content:center;
+  font:700 10px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;color:var(--dim);
+}
+.howicon.on{background:#3a2f18;border-color:var(--accent);color:var(--accent)}
+.howrow b{display:block;font-size:13.5px;font-weight:650;margin-bottom:2px}
+.howrow span{display:block;color:var(--dim);font-size:12.5px;line-height:1.45}
+.cardbig .go{margin-top:2px}
+.build{color:#4c5666;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+
+/* Short screens: the pitch is the point, so the editor gives up its prose rather
+   than pushing the field off the bottom. At 320x480 the plan was 253px and the
+   page overflowed by 21. */
+@media (max-height: 700px){
+  .card .head{min-height:42px}
+  .card .say{display:none}
+  .card .body{padding-bottom:9px}
+  .card .kinds{margin-bottom:0}
+  .card .kinds button{padding:9px 4px}
+  .card .meter{margin-top:6px}
+}
+@media (max-height: 560px){
+  .card .head{min-height:38px}
+  .card .bend{margin-top:6px}
+  .bend button{height:26px}
+  .cap{display:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="who" id="who">Round <b>1</b></div>
+    <div class="sc">
+      <span>goals</span><b id="sg">0</b>
+      <span class="sep">|</span>
+      <span>stops</span><i id="ss">0</i>
+    </div>
+  </div>
+
+  <div class="fieldbox"><canvas id="c"></canvas></div>
+
+  <div class="drive">
+    <div class="meta">
+      <span id="driveLabel">Drive <b>1</b> of 5</span>
+      <span id="roundLabel">Round <b>1</b> of 8</span>
+    </div>
+    <div class="rail"><i id="driveFill"></i></div>
+  </div>
+
+  <div class="plan" id="plan"></div>
+
+  <button class="go" id="go" disabled>Play the round</button>
+</div>
+
+<div class="over-" id="door">
+  <div class="cardbig">
+    <h1>Three moves.</h1>
+    <p>You attack with two. One defender and a keeper stand in your way.
+       Plan <b>three moves</b> at a time, and keep planning - the ball carries on
+       from where it stopped - until you score or lose it.</p>
+    <div class="how">
+      <div class="howrow">
+        <div class="howicon">1·2·3</div>
+        <div><b>Pick a card, then drag on the pitch</b>
+          <span>The direction you drag is the way you go. How far out you drag sets
+            the strength, or picks Walk or Run.</span></div>
+      </div>
+      <div class="howrow">
+        <div class="howicon on">⤢</div>
+        <div><b>A run is hard to turn</b>
+          <span>Dribble is <b>Walk</b> or <b>Run</b>. A run is fast and locks your
+            next direction to 45 degrees either side. A walk can turn anywhere.</span></div>
+      </div>
+      <div class="howrow">
+        <div class="howicon">⤺</div>
+        <div><b>Shoot then pass is a fake</b>
+          <span>The shot becomes a feint and you carry the ball the opposite way.
+            The keeper dives at where the shot was going.</span></div>
+      </div>
+      <div class="howrow">
+        <div class="howicon">▤</div>
+        <div><b>One drive is several rounds of three</b>
+          <span>The pitch is long. Each round is three moves, and the ball stays
+            where it ended, so you work it up the pitch round by round.</span></div>
+      </div>
+    </div>
+    <button class="go" id="start">Start</button>
+    <div class="build" id="build">build 1</div>
+  </div>
+</div>
+
+<div class="over- hidden" id="over">
+  <div class="cardbig">
+    <h1 id="overTitle">—</h1>
+    <p id="overBody"></p>
+    <button class="go" id="next">Next round</button>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+   THREE MOVES - a planning game.
+
+   You are not steering here. Each round is a plan of three moves, committed
+   before anything happens, and then the round plays out. That ordering is the
+   whole design: the fake shot only exists because the defender had already
+   guessed before the ball was struck.
+
+   The two rules the game is built on:
+
+     MASS       strength buys speed and forbids turning. A strong move locks the
+                next direction to 45 degrees either side, so a plan has to pay
+                for its pace somewhere.
+     THE FAKE   a pass chosen immediately after a shot cancels the shot. The
+                ball goes the other way instead.
+
+   Both are consequences of the ORDER of the three moves, which is why the plan
+   is edited as a list and not as a set of points.
+   ========================================================================= */
+
+const BUILD = 6;
+
+/* ---- the pitch ----
+
+   Portrait, and LONG. The pitch is 56 units from your own line to theirs, which
+   is about two and a half rounds of three moves: so a drive is several planning
+   rounds, not one. Only a window of it is on screen at a time, and the window
+   follows the ball - a pitch long enough to need three rounds cannot also fit on
+   a phone at a size where a player is more than a dot.
+
+   The mouth and the keeper do not scale with the length, because they are drawn at
+   the goal and that is the end you are aiming at. */
+const W = 20, H = 56;
+const GOAL_HALF = 3.4;          /* half the width of the mouth, centred on x=10 */
+const KEEPER_Y = 2.1;
+const BODY_R = 0.62;
+const REACH = 1.20;             /* how close a defender must be to win the ball */
+
+/* ---- time and space ----
+
+   A round is three slices of the same length. A slice is one move. Making every
+   move the same length is what lets the two plans be interleaved without either
+   side getting a longer turn. */
+const SLICE = 0.9;
+const SLICES = 3;
+
+/* ---- speed ----
+
+   Strength must be a real trade, so an attacker at full stretch is FASTER than a
+   defender at full stretch: that is what buys the space to shoot, and it is paid
+   for by the mass rule taking away the turning. An earlier version had the
+   defender strictly quicker at every strength, which made strength worthless and
+   the round unwinnable - measured 0 goals in 160 rounds.
+
+   The defender's edge is position, not pace: it starts between you and the goal. */
+const A_BASE = 3.2, A_EXTRA = 7.0, ACC_A = 26;       /* 3.2 .. 10.2 */
+const D_BASE = 3.6, D_EXTRA = 4.4, ACC_D = 28;       /* 3.6 ..  8.0 */
+
+/* Acceleration is high enough that one move is one action rather than one long
+   wind-up. At ACC 15 a full-strength carry spent two thirds of its slice getting
+   up to speed and covered 5.6 units, so three moves could not cross the half and
+   no plan ever had a move left to shoot - measured: 0 goals in 160 rounds. At 26
+   a carry covers about 7.2 units, so a plan can go wide, come back in and shoot. */
+const PASS_BASE = 10, PASS_EXTRA = 8;
+const SHOT_BASE = 16, SHOT_EXTRA = 10;
+const DRIFT = 1.6;              /* the off-ball attacker jogs forward this fast */
+
+/* ---- the keeper ----
+
+   It covers the angle while the ball is being carried, and it DIVES when a shot
+   leaves the foot. The dive is limited and starts after a short reaction, so a
+   hard shot into a corner beats it and a soft shot does not. A keeper that
+   tracked the ball with unlimited speed saved every shot - measured 40 out of 40
+   - which made shooting pointless. */
+const KEEPER_SPEED = 3.4;       /* covering the angle */
+/* The dive has to be beatable by a shot into the corner, and the mouth is 6.8
+   wide with the keeper starting near the middle. Measured: at a dive of 7.2 the
+   keeper crossed the whole mouth inside even the shortest flight (0.35s), so
+   every shot in an 80-cell sweep was saved. At 4.4 it can reach about 2.4 units
+   from where it stood, which leaves both corners open and makes the far post the
+   target. */
+const KEEPER_DIVE = 4.4;        /* across the mouth, once the shot is struck */
+const KEEPER_LAG = 0.10;        /* it has to see the shot first */
+const KEEPER_REACH = 0.90;
+
+/* ---- the momentum rule ---- */
+const HIGH = 0.6;               /* strength at or above this locks the next turn */
+const DELTA = 45;               /* degrees of freedom left to the next move */
+
+const DEG = Math.PI / 180;
+const rad = d => d * DEG;
+const norm = a => ((a + 540) % 360) - 180;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+const DIRS = [0, 45, 90, 135, 180, 225, 270, 315];
+function snapDir(deg) {
+  let best = DIRS[0], bd = Infinity;
+  for (const d of DIRS) {
+    const e = Math.abs(norm(deg - d));
+    if (e < bd) { bd = e; best = d; }
+  }
+  return best;
+}
+
+const LEVELS = [0.25, 0.5, 0.75, 1];
+
+/* A CARRY has two gears, and they are named.
+   Four strengths on a dribble were indistinguishable: two carries at 50% and 75%
+   look the same on the pitch and differ by one word on the card, and the only
+   meaningful difference was whether the move trips the mass lock. Two named gears
+   say exactly that, and the card can name the consequence instead of a number. */
+const CARRY_LEVELS = [0.5, 1];
+const levelsFor = t => (t === 'dribble' ? CARRY_LEVELS : LEVELS);
+const levelOf = s => LEVELS.reduce((a, b) => Math.abs(b - s) < Math.abs(a - s) ? b : a, 0.25);
+const levelFor = (t, s) => {
+  const L = levelsFor(t);
+  return L.reduce((a, b) => Math.abs(b - s) < Math.abs(a - s) ? b : a, L[0]);
+};
+const pct = s => Math.round(s * 100) + '%';
+/* What the strength is CALLED on the card: a carry is a Walk or a Run, everything
+   else is still a percentage because there the number is the distance. */
+const strengthLabel = (type, s) =>
+  type === 'dribble' ? (s >= 1 ? 'Run' : 'Walk') : pct(s);
+
+const ARROW = { 0: '→', 45: '↘', 90: '↓', 135: '↙', 180: '←', 225: '↖', 270: '↑', 315: '↗' };
+/* A shot keeps its exact angle, so it has no table entry. Snapping it for the
+   card's arrow glyph is right: the glyph says which way at a glance, and the
+   exact angle is what the pitch line shows. */
+const arrowFor = d => ARROW[snapDir(d)] || '·';
+const NAME = { dribble: 'Dribble', pass: 'Pass', shoot: 'Shoot', fake: 'Fake', move: 'Cover' };
+
+function speedOf(strength) { return A_BASE + A_EXTRA * strength; }
+function defSpeedOf(strength) { return D_BASE + D_EXTRA * strength; }
+function passSpeedOf(strength) { return PASS_BASE + PASS_EXTRA * strength; }
+function shotSpeedOf(strength) { return SHOT_BASE + SHOT_EXTRA * strength; }
+
+/* ---- the round ---- */
+
+/* ---- the drive ----
+
+   A round is three moves, and a DRIVE is several rounds in a row: the ball carries
+   on from where it ended, the defender stays where it stood, and you keep planning
+   until you score, lose it, or run out of rounds. That is what makes the pitch
+   length mean something: one round cannot cross it. */
+const DRIVE_ROUNDS = 8;
+
+/* Where the camera sits. The pitch is longer than the screen can show at a size
+   where a player is more than a dot, so the view follows the ball. 28 units of a
+   56-unit pitch is about one round's travel either side, which is the amount you
+   need to see to plan the next one. */
+const VIEW_MIN = 30;            /* world units visible, at least */
+const ZOOM = 1.32;              /* how much more pitch than the width-fitted view */
+const MIN_SCALE = 9;            /* pixels per world unit: a floor on how small a body gets */
+
+function newRound(n, score) {
+  const startY = H - 4;
+  return {
+    n, score: score || { goals: 0, stops: 0 },
+    round: 1,
+    phase: 'plan',                 /* plan | play | over */
+    t: 0, slice: -1, outcome: null,
+    bodies: {
+      a1: { x: 6.4, y: startY, vx: 0, vy: 0, face: 270, team: 'A', name: 'a1' },
+      a2: { x: 13.6, y: startY, vx: 0, vy: 0, face: 270, team: 'A', name: 'a2' },
+      /* The defender starts a move's worth of ground ahead of you, not on top of
+         you. At 14.5 it met a carrier that had to accelerate from rest with its own
+         full-strength move already in flight, and every plan died in the first
+         slice - measured 1 goal in 40. */
+      d:  { x: 10, y: startY - 7.5, vx: 0, vy: 0, face: 270, team: 'D', name: 'd' },
+      k:  { x: 10, y: KEEPER_Y, vx: 0, vy: 0, face: 270, team: 'K', name: 'k' },
+    },
+    carrier: 'a1',
+    ball: { x: 6.4, y: startY, vx: 0, vy: 0, state: 'held', owner: 'a1', life: 0, bend: 0 },
+    /* A = your authored moves, D = the defender's. Kept as authored so an edit
+       does not destroy what was typed earlier; the rules are applied on top by
+       effectivePlan(). */
+    plan: { A: [null, null, null], D: [null, null, null] },
+    keeperCommit: null,
+    trail: { a1: [], a2: [], d: [], k: [] },
+    live: { A: null, D: null },
+    camY: 0,
+  };
+}
+
+/* The next planning round of the same drive: the pitch state carries over and only
+   the plans are cleared. This is the whole point of a drive - the defender you
+   just beat is still there, further up. */
+function nextPlanningRound(g) {
+  g.round++;
+  g.phase = 'plan';
+  g.t = 0;
+  g.slice = -1;
+  g.outcome = null;
+  g.plan = { A: [null, null, null], D: [null, null, null] };
+  g.planLive = null;
+  g.live = { A: null, D: null };
+  g.keeperCommit = null;
+  for (const id of ['a1', 'a2', 'd', 'k']) {
+    g.bodies[id].vx = 0;
+    g.bodies[id].vy = 0;
+    g.bodies[id].wantVx = 0;
+    g.bodies[id].wantVy = 0;
+    g.trail[id] = [];
+  }
+  /* The man with the ball carries on with it; if it was loose at the whistle it
+     settles to whoever is nearest, so a round never starts with nobody able to
+     play. */
+  if (g.ball.state !== 'held') {
+    settleToNearest(g);
+  }
+  return g;
+}
+
+function settleToNearest(g) {
+  let best = null, bd = Infinity;
+  for (const id of ['a1', 'a2', 'd']) {
+    const b = g.bodies[id];
+    const d = Math.hypot(b.x - g.ball.x, b.y - g.ball.y);
+    if (d < bd) { bd = d; best = id; }
+  }
+  if (!best) return;
+  if (best === 'd') {
+    /* The defender has it: that ends the drive, not the round. */
+    g.phase = 'over';
+    g.outcome = 'tackled';
+    return;
+  }
+  g.carrier = best;
+  g.ball.state = 'held';
+  g.ball.owner = best;
+  syncBall(g);
+}
+
+/* ---- the rules, applied to a plan ----
+
+   Two rules change what a plan means, and both depend only on the ORDER of the
+   moves. They are computed rather than baked in, so the authored plan is never
+   destroyed by its own consequences and an edit is always reversible. */
+
+function effectivePlan(authored) {
+  const out = authored.map(m => m ? { ...m } : null);
+
+  /* THE FAKE. A pass straight after a shot cancels the shot: the strike becomes a
+     feint, and the pass becomes a carry in the opposite direction.
+
+     The carry out of a feint is a step-over, not a sprint, so its strength is
+     capped. That matters for more than flavour: the mass rule locks the NEXT
+     direction to 45 degrees after a strong move, and without the cap the shuffle
+     out of a fake locked the third move as well, so a plan that spent two moves on
+     a feint could no longer aim its last move at the goal at all - traced: the
+     shot was pulled from 270 (at the goal) to 45 (off the pitch). */
+  for (let i = 0; i < SLICES - 1; i++) {
+    if (out[i] && out[i].type === 'shoot' && out[i + 1] && out[i + 1].type === 'pass') {
+      out[i].type = 'fake';
+      out[i].strength = Math.min(out[i].strength, 0.35);
+      out[i + 1].type = 'dribble';
+      out[i + 1].dir = snapDir(out[i].dir + 180);
+      out[i + 1].strength = Math.min(out[i + 1].strength, 0.5);
+      out[i + 1].fromFake = true;
+    }
+  }
+
+  /* MASS. A strong move leaves the next one 45 degrees either side of it. A carry
+     that came from a fake is exempt: the feint is the point of the fake, and a
+     rule that cancelled it would make the fake unusable. */
+  for (let i = 1; i < SLICES; i++) {
+    const prev = out[i - 1], cur = out[i];
+    if (!prev || !cur || cur.fromFake) continue;
+    const heavy = (prev.type === 'dribble' || prev.type === 'pass' || prev.type === 'move')
+                  && prev.strength >= HIGH;
+    if (!heavy) continue;
+    const d = norm(cur.dir - prev.dir);
+    if (Math.abs(d) > DELTA) cur.dir = snapDir(prev.dir + Math.sign(d || 1) * DELTA);
+  }
+
+  return out;
+}
+
+function planComplete(plan) { return plan.A.every(Boolean); }
+
+/* ---- the player's edits ----
+
+   Every edit goes through these two functions so the cards, the arrows and the
+   rules can never disagree about what the plan is. */
+let active = 0;
+
+function setType(g, i, type) {
+  const m = g.plan.A[i];
+  if (m) { m.type = type; if (type === 'pass' && m.bend === undefined) m.bend = 0; }
+  else g.plan.A[i] = { type, dir: 270, strength: 0.5, bend: type === 'pass' ? 0 : undefined };
+  repaint();
+}
+
+function setAim(g, i, dir, strength) {
+  const m = g.plan.A[i];
+  const t = m ? m.type : 'dribble';
+  /* A CARRY is snapped to the eight points, because it is a body turning and the
+     grid is what makes the plan legible. A SHOT or a PASS keeps the exact angle
+     you dragged, because a shot aimed 45 degrees off from twenty units out misses
+     a six-unit mouth by metres - measured: every aimed shot in a 40-round sample
+     went wide off the post when the aim was snapped. */
+  const exact = (t === 'shoot' || t === 'pass');
+  g.plan.A[i] = {
+    type: t,
+    dir: exact ? Math.round(dir) : snapDir(dir),
+    strength: levelFor(t, strength),
+    bend: (t === 'pass' && m && m.bend !== undefined) ? m.bend : 0,
+  };
+  repaint();
+}
+
+function setBend(g, i, delta) {
+  const m = g.plan.A[i];
+  if (!m) return;
+  m.bend = clamp((m.bend || 0) + delta, -2, 2);
+  repaint();
+}
+
+/* ---- the defender ----
+
+   It plans blind, like you, which is what makes the fake worth doing. Its guess
+   is drawn fresh every round, and the three guesses are deliberately different
+   KINDS of answer rather than three jitters of one:
+
+     press    come at the carrier, to take the ball off him
+     cover    stand in the shooting lane between him and the middle of the goal
+     nearpost get across to the post he is closest to, because that is the shot
+                he can actually finish
+
+   Without the third one a plan that went wide and shot at the near post scored
+   20 rounds out of 20 - measured - which is not a game, it is a procedure. */
+function planDefender(g, rnd) {
+  const c = g.bodies[g.carrier];
+  const r = rnd();
+  const style = r < 0.4 ? 'press' : r < 0.72 ? 'cover' : 'nearpost';
+  const jitter = (rnd() - 0.5) * 22;
+  const towardGoal = Math.atan2(-c.y, 10 - c.x);
+  const nearPost = c.x < 10 ? 10 - GOAL_HALF + 0.7 : 10 + GOAL_HALF - 0.7;
+  let px = c.x, py = c.y;
+  const plan = [];
+
+  for (let i = 0; i < SLICES; i++) {
+    let tx, ty;
+    if (style === 'press') {
+      px += Math.cos(towardGoal) * 4.6;
+      py += Math.sin(towardGoal) * 4.6;
+      tx = px; ty = py;
+    } else if (style === 'cover') {
+      /* The lane from the ball to the middle of the goal, about a third of the
+         way along it. */
+      tx = c.x + (10 - c.x) * 0.34;
+      ty = c.y + (2 - c.y) * 0.34;
+    } else {
+      /* The near post, reached by standing goal-side of the carrier on that side. */
+      tx = nearPost + (c.x - nearPost) * 0.25;
+      ty = Math.max(3.2, c.y - 5.5 - i * 1.6);
+    }
+    const from = g.bodies.d;
+    const dx = tx - from.x, dy = ty - from.y;
+    const dist = Math.hypot(dx, dy);
+    plan.push({
+      type: 'move',
+      dir: snapDir(Math.atan2(dy, dx) / DEG + jitter),
+      strength: dist > 6 ? 1 : dist > 3.2 ? 0.75 : 0.5,
+    });
+  }
+  plan.style = style;
+  return plan;
+}
+
+/* ---- the ball ---- */
+
+function syncBall(g) {
+  const b = g.ball;
+  if (b.state !== 'held') return;
+  const o = g.bodies[g.carrier];
+  const sp = Math.hypot(o.vx, o.vy);
+  const d = sp > 0.35 ? Math.atan2(o.vy, o.vx) : rad(o.face);
+  b.x = o.x + Math.cos(d) * 0.46;
+  b.y = o.y + Math.sin(d) * 0.46;
+}
+
+function launchPass(g, m) {
+  const b = g.ball;
+  const other = g.carrier === 'a1' ? 'a2' : 'a1';
+  const t = g.bodies[other];
+  const from = g.bodies[g.carrier];
+  const sp = passSpeedOf(m.strength);
+
+  /* Is the teammate roughly where the move points? Then it is a pass to them and
+     the aim is led to where they will be. Otherwise it is a ball into space. */
+  const toT = Math.atan2(t.y - b.y, t.x - b.x) / DEG;
+  const off = Math.abs(norm(toT - m.dir));
+
+  let ax, ay;
+  if (off < 42) {
+    let flight = Math.hypot(t.x - b.x, t.y - b.y) / sp;
+    let gx = t.x + Math.cos(rad(t.face)) * DRIFT * flight;
+    let gy = t.y + Math.sin(rad(t.face)) * DRIFT * flight;
+    ax = gx; ay = gy;
+  } else {
+    ax = b.x + Math.cos(rad(m.dir)) * sp;
+    ay = b.y + Math.sin(rad(m.dir)) * sp;
+  }
+
+  const dx = ax - b.x, dy = ay - b.y;
+  const len = Math.hypot(dx, dy) || 1;
+  b.state = 'pass';
+  b.vx = (dx / len) * sp;
+  b.vy = (dy / len) * sp;
+  b.life = 0;
+  b.bend = off < 42 ? 0 : (m.bend || 0);
+  from.face = m.dir;
+}
+
+function launchShot(g, m) {
+  const b = g.ball;
+  const sp = shotSpeedOf(m.strength);
+  b.state = 'shot';
+  b.vx = Math.cos(rad(m.dir)) * sp;
+  b.vy = Math.sin(rad(m.dir)) * sp;
+  b.life = 0;
+  b.bend = 0;
+  g.bodies[g.carrier].face = m.dir;
+}
+
+/* ---- applying one move ---- */
+
+function beginSlice(g, i) {
+  g.slice = i;
+  const A = g.planLive.A[i], D = g.planLive.D[i];
+  g.live.A = A; g.live.D = D;
+
+  /* THE KEEPER READS THE SHAPE OF THE STRIKE, NOT THE BALL.
+
+     This is what gives the fake its point. A keeper dives when it sees a boot
+     swing back, not when the ball has already gone - by then it is too late. So a
+     shoot slice, and a fake slice (which is the same shape, because that is what a
+     feint is), both commit the keeper toward that aim. If the strike is cancelled
+     and the ball goes the other way, the keeper has committed to nothing.
+
+     Before this, the keeper only reacted to a ball already in flight, so a fake
+     was a bluff aimed at somebody who was not looking: measured, "shoot, fake,
+     shoot" against a lane-covering defender went out 40 times out of 40 while the
+     plain plan scored 40. */
+  if (A && (A.type === 'shoot' || A.type === 'fake')) {
+    const vy = Math.sin(rad(A.dir));
+    if (vy < -0.05) {
+      const d = g.bodies[g.carrier];
+      const tt = (KEEPER_Y - d.y) / vy;
+      g.keeperCommit = {
+        x: clamp(d.x + Math.cos(rad(A.dir)) * tt, 10 - GOAL_HALF, 10 + GOAL_HALF),
+        shape: A.type,
+      };
+    }
+  }
+
+  if (A) {
+    const carrier = g.bodies[g.carrier];
+    if (g.ball.state === 'held') {
+      if (A.type === 'dribble' || A.type === 'fake') {
+        const sp = A.type === 'fake' ? 2.2 : speedOf(A.strength);
+        carrier.wantVx = Math.cos(rad(A.dir)) * sp;
+        carrier.wantVy = Math.sin(rad(A.dir)) * sp;
+        carrier.face = A.dir;
+      } else if (A.type === 'pass') {
+        launchPass(g, A);
+      } else if (A.type === 'shoot') {
+        launchShot(g, A);
+      }
+    } else {
+      /* The ball is loose, so the plan's next move is a chase: both attackers go
+         to the ball. Without this a deflected ball ended the round for free. */
+      for (const id of ['a1', 'a2']) {
+        const p = g.bodies[id];
+        const d = Math.atan2(g.ball.y - p.y, g.ball.x - p.x);
+        p.wantVx = Math.cos(d) * 6;
+        p.wantVy = Math.sin(d) * 6;
+      }
+    }
+  }
+
+  if (D) {
+    const d = g.bodies.d;
+    const sp = defSpeedOf(D.strength);
+    d.wantVx = Math.cos(rad(D.dir)) * sp;
+    d.wantVy = Math.sin(rad(D.dir)) * sp;
+    d.face = D.dir;
+  }
+}
+
+/* ---- stepping ---- */
+
+function stepBody(b, dt, acc) {
+  const wvx = b.wantVx || 0, wvy = b.wantVy || 0;
+  let dx = wvx - b.vx, dy = wvy - b.vy;
+  const d = Math.hypot(dx, dy);
+  const maxD = acc * dt;
+  if (d > maxD) { dx = dx / d * maxD; dy = dy / d * maxD; }
+  b.vx += dx; b.vy += dy;
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+  b.x = clamp(b.x, BODY_R, W - BODY_R);
+  b.y = clamp(b.y, BODY_R, H - BODY_R);
+}
+
+function stepKeeper(g, dt) {
+  const k = g.bodies.k;
+  const b = g.ball;
+
+  if (b.state === 'shot') {
+    /* Diving: the keeper goes for where the ball will cross its line, starting
+       after the reaction lag. This is the only thing that decides a shot, so it
+       has to be readable and beatable rather than perfect. */
+    /* Diving: the keeper moves toward where the ball will cross its line. It
+       reacts after KEEPER_LAG and cannot start instantly, so the shortest flight
+       gets the most of its movement and a shot from distance gets least. */
+    if (b.life < KEEPER_LAG) { k.y = KEEPER_Y; return; }
+    const tt = b.vy < -0.001 ? (KEEPER_Y - b.y) / b.vy : 0;
+    const crossX = tt > 0 ? clamp(b.x + b.vx * tt, 10 - GOAL_HALF, 10 + GOAL_HALF) : b.x;
+    const dx = crossX - k.x;
+    const v = clamp(dx * 6, -KEEPER_DIVE, KEEPER_DIVE);
+    k.x = clamp(k.x + v * dt, 10 - GOAL_HALF - 0.4, 10 + GOAL_HALF + 0.4);
+    k.y = KEEPER_Y;
+    return;
+  }
+
+  /* A keeper that has committed to a strike keeps going that way until it has
+     recovered, even if the ball never comes. */
+  if (g.keeperCommit && b.state !== 'shot') {
+    const k2 = k;
+    const dx = g.keeperCommit.x - k2.x;
+    const v = clamp(dx * 6, -KEEPER_DIVE * 0.8, KEEPER_DIVE * 0.8);
+    k2.x = clamp(k2.x + v * dt, 10 - GOAL_HALF - 0.4, 10 + GOAL_HALF + 0.4);
+    k2.y = KEEPER_Y;
+    return;
+  }
+
+  /* Covering: stand between the ball and the middle of the goal, which is what
+     narrows the angle before a shot rather than after one. */
+  const bx = b.state === 'held' ? g.bodies[b.owner].x : b.x;
+  const by = b.state === 'held' ? g.bodies[b.owner].y : b.y;
+  const frac = clamp((KEEPER_Y - by) / (2 - by || -1), 0, 1);
+  const coverX = bx + (10 - bx) * frac;
+  const dx = clamp(coverX, 10 - GOAL_HALF + 0.3, 10 + GOAL_HALF - 0.3) - k.x;
+  const v = clamp(dx * 5, -KEEPER_SPEED, KEEPER_SPEED);
+  k.x = clamp(k.x + v * dt, 10 - GOAL_HALF - 0.4, 10 + GOAL_HALF + 0.4);
+  k.y = KEEPER_Y;
+}
+
+function endRound(g, outcome) {
+  if (g.phase === 'over') return;
+  g.phase = 'over';
+  g.outcome = outcome;
+
+  const madeProgress = (outcome === 'held');
+  if (madeProgress && g.round < DRIVE_ROUNDS) return;  /* the drive carries on */
+
+  if (outcome === 'goal') g.score.goals++;
+  else g.score.stops++;
+}
+
+/* Did the drive end, or is there another planning round in it? */
+function driveOver(g) {
+  if (g.outcome !== 'held') return true;
+  return g.round >= DRIVE_ROUNDS;
+}
+
+function stepBall(g, dt) {
+  const b = g.ball;
+  if (b.state === 'held') { syncBall(g); return; }
+
+  b.life += dt;
+
+  /* A free ball can bend: the bend is a lateral acceleration, so it curves the
+     path instead of turning a corner. A pass to a teammate is led and does not
+     bend, because bending it would miss the man it was aimed at. */
+  if (b.state === 'pass' && b.bend) {
+    const sp = Math.hypot(b.vx, b.vy) || 1;
+    const nx = -b.vy / sp, ny = b.vx / sp;
+    const bendAcc = b.bend * 9;
+    b.vx += nx * bendAcc * dt;
+    b.vy += ny * bendAcc * dt;
+  }
+
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+
+  /* The keeper. Checked before the goal so a save is a save. */
+  if (b.y <= KEEPER_Y + 0.55) {
+    const k = g.bodies.k;
+    if (Math.hypot(b.x - k.x, b.y - k.y) < KEEPER_REACH) {
+      endRound(g, 'saved');
+      return;
+    }
+  }
+
+  /* Goal: the ball crosses the line inside the mouth. */
+  if (b.y <= 0) {
+    if (Math.abs(b.x - 10) < GOAL_HALF) { endRound(g, 'goal'); }
+    else { endRound(g, 'wide'); }
+    return;
+  }
+
+  /* Out of play anywhere else. */
+  if (b.x < -0.4 || b.x > W + 0.4 || b.y > H + 0.4) { endRound(g, 'out'); return; }
+
+  /* The defender is physical: a body in the line takes the ball. */
+  const d = g.bodies.d;
+  if (Math.hypot(d.x - b.x, d.y - b.y) < REACH) { endRound(g, 'tackled'); return; }
+
+  /* A pass reaches its man. */
+  if (b.state === 'pass' && b.life > 0.08) {
+    const other = b.owner === 'a1' ? 'a2' : 'a1';
+    const t = g.bodies[b.owner === 'a1' ? 'a2' : 'a1'];
+    const from = g.bodies[b.owner];
+    const near = Math.hypot(t.x - b.x, t.y - b.y) < 1.15;
+    const passed = Math.hypot(from.x - b.x, from.y - b.y) > 1.4;
+    if (near && passed) {
+      g.carrier = other;
+      b.state = 'held';
+      b.owner = other;
+      b.bend = 0;
+      syncBall(g);
+      return;
+    }
+  }
+
+  /* A loose ball is taken by whoever reaches it. */
+  if (b.state === 'loose') {
+    for (const id of ['a1', 'a2']) {
+      const p = g.bodies[id];
+      if (Math.hypot(p.x - b.x, p.y - b.y) < 1.1) {
+        g.carrier = id;
+        b.state = 'held';
+        b.owner = id;
+        syncBall(g);
+        return;
+      }
+    }
+  }
+
+  /* A pass that never arrives becomes a loose ball. */
+  if (b.life > 1.9 && b.state === 'pass') {
+    b.state = 'loose';
+    b.vx *= 0.35; b.vy *= 0.35;
+  }
+}
+
+function tickRound(g, dt) {
+  if (g.phase !== 'play') return;
+
+  g.t += dt;
+
+  /* The clock is checked BEFORE the slice index, and on its own. It used to sit
+     inside `if (wantSlice !== wasSlice)`, and because wantSlice is clamped to the
+     last slice, that test is false for ever once the third slice has begun - so a
+     round whose three moves ran out NEVER ENDED. Measured: drives that should have
+     gone to a second round instead stopped dead with the ball on the goal line and
+     no outcome at all. */
+  if (g.t >= SLICE * SLICES) {
+    endRound(g, 'held');
+    return;
+  }
+
+  const wasSlice = g.slice;
+  const wantSlice = Math.min(SLICES - 1, Math.floor(g.t / SLICE));
+  if (wantSlice !== wasSlice) beginSlice(g, wantSlice);
+  if (wasSlice < 0) beginSlice(g, 0);
+
+  /* The off-ball attacker makes a run, so a pass has somewhere to go. It is a
+     straight jog and never turns, which keeps the plan readable: where he was
+     when you planned is where he will be, roughly.
+
+     Only while the ball is somebody's. With the ball loose both attackers chase,
+     and a drift here would overwrite that and leave the ball lying there. */
+  if (g.ball.state === 'held') {
+    const other = g.carrier === 'a1' ? 'a2' : 'a1';
+    const mate = g.bodies[other];
+    mate.wantVx = Math.cos(rad(mate.face)) * DRIFT;
+    mate.wantVy = Math.sin(rad(mate.face)) * DRIFT;
+  }
+
+  stepBody(g.bodies.a1, dt, ACC_A);
+  stepBody(g.bodies.a2, dt, ACC_A);
+  stepBody(g.bodies.d, dt, ACC_D);
+  stepKeeper(g, dt);
+
+  /* Bodies do not overlap. A defender that can walk through you cannot be
+     dribbled past, and two attackers in one place read as one. */
+  separate(g, dt);
+
+  stepBall(g, dt);
+
+  /* The defender wins the ball off a carrier by getting to it. */
+  if (g.phase === 'play' && g.ball.state === 'held') {
+    const d = g.bodies.d;
+    if (Math.hypot(d.x - g.ball.x, d.y - g.ball.y) < REACH) endRound(g, 'tackled');
+  }
+
+  for (const id of ['a1', 'a2', 'd', 'k']) {
+    const b = g.bodies[id];
+    const tr = g.trail[id];
+    const last = tr[tr.length - 1];
+    if (!last || Math.hypot(last[0] - b.x, last[1] - b.y) > 0.14) {
+      tr.push([b.x, b.y]);
+      /* A round is three slices of 0.9s. Sampled at 120Hz that is at most 324
+         points, so the cap must be at least that or the preview path loses its own
+         beginning - which is exactly what happened at 90: the drawn plan started a
+         third of the way along, so the arrow that was supposed to show where you
+         run began in mid-air. */
+      if (tr.length > 400) tr.shift();
+    }
+  }
+}
+
+function separate(g, dt) {
+  const ids = ['a1', 'a2', 'd'];
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = g.bodies[ids[i]], b = g.bodies[ids[j]];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      const min = BODY_R * 2;
+      if (d >= min) continue;
+      const push = (min - d) / 2;
+      const ux = dx / d, uy = dy / d;
+      a.x -= ux * push; a.y -= uy * push;
+      b.x += ux * push; b.y += uy * push;
+    }
+  }
+}
+
+/* ---- starting a round ---- */
+
+function beginPlay(g) {
+  g.planLive = {
+    A: effectivePlan(g.plan.A),
+    D: effectivePlan(g.plan.D),
+  };
+  g.phase = 'play';
+  g.t = 0;
+  g.slice = -1;
+  for (const id of ['a1', 'a2', 'd', 'k']) {
+    const b = g.bodies[id];
+    b.vx = 0; b.vy = 0; b.wantVx = 0; b.wantVy = 0;
+    g.trail[id] = [];
+  }
+  g.bodies.a1.face = 270;
+  g.bodies.a2.face = 270;
+  beginSlice(g, 0);
+}
+
+/* =========================================================================
+   the dry run
+
+   The plan arrows used to be drawn from estimated positions: each move's length
+   was strength times slice, chained from the previous arrow's tip. That is not
+   where the body ends up, because acceleration eats part of every slice. So a
+   shot aimed along the drawn arrow was struck from a different place than the
+   arrow said, and went wide - measured: 38 of 40 rounds wide off the post.
+
+   The honest preview is a simulation. The defender is parked, because its plan is
+   the one thing the player must not know, and the attacker is run through its own
+   three moves. What is drawn is then exactly what would happen if nobody stopped
+   you, which is a promise the game can keep.
+   ========================================================================= */
+
+/* The defender's plan as far as the preview is concerned.
+
+   A dry run that ignores the defender is a lie: measured, a player who dragged
+   until the preview said "would score" scored 38 of 40, because the preview never
+   showed the body in the way. A preview that promises a goal is also a preview
+   that hands the answer over, which removes the point of planning at all.
+
+   So the dry run models a REASONABLE defender: the one that comes straight at the
+   carrier. Its actual plan is drawn fresh each round and is not shown. What the
+   preview promises is therefore "what happens if the defender does the obvious
+   thing", and beating it means doing something the obvious defender cannot answer.
+   The result line says "would score" only when that is true. */
+function previewDefenderPlan(g) {
+  const c = g.bodies[g.carrier];
+  const d = g.bodies.d;
+  const plan = [];
+  let px = d.x, py = d.y;
+  for (let i = 0; i < SLICES; i++) {
+    const ang = Math.atan2(c.y - py, c.x - px);
+    const step = D_BASE + D_EXTRA;
+    px += Math.cos(ang) * step * SLICE * 0.9;
+    py += Math.sin(ang) * step * SLICE * 0.9;
+    plan.push({ type: 'move', dir: snapDir(ang / DEG), strength: 1 });
+  }
+  return plan;
+}
+
+/* The aim line: from where the ball will actually leave the foot, through the
+   aim, extended to THE GOAL LINE.
+
+   The goal line is y = 0, which is where a goal is scored. An earlier version
+   aimed at y = 2, the keeper's line, and from ten units out that two-unit
+   difference moves the crossing point almost a whole unit sideways: the preview
+   called it a goal and the ball went wide of the post. One line, one number. */
+function aimLine(sim, m) {
+  if (!sim.launch || !sim.strike) return null;
+  const vy = Math.sin(rad(m.dir));
+  if (vy > -0.02) return null;                    /* not aimed at the goal */
+
+  /* tt is the distance along the aim, in world units: the horizontal part of the
+     unit vector scaled by how far it must travel to reach y=0. Multiplying by the
+     shot speed as well gave a number in the thousands, so every shot failed the
+     range guard and no aim marker was ever drawn - the one thing the shoot card
+     promises. */
+  const tt = -sim.launch.y / vy;
+  if (!(tt > 0) || tt > H + 10) return null;
+  const x = sim.launch.x + Math.cos(rad(m.dir)) * tt;
+  return { x, onTarget: Math.abs(x - 10) < GOAL_HALF, at: tt };
+}
+
+/* The dry run draws the INTENDED run: your three moves against nobody.
+
+   Two versions of a "smarter" preview were built and both had to be thrown away.
+   Ignoring the defender entirely made the result line a lie in your favour:
+   measured, a player who dragged until it said "would score" scored 38 of 40,
+   because the body in the way was never drawn. Modelling an obvious defender that
+   comes straight at you made it a lie in a different direction: it handed over a
+   plan that beat the real defender 40 times out of 40, because the real defender
+   plans blind and an obvious one is easier to beat.
+
+   So the preview stops pretending to know the outcome. It draws where your moves
+   would take you and where your shot would cross the line. Whether the keeper
+   reaches it, and whether the defender reads it, is the gamble - and that gamble
+   is the game. The dashed line is labelled as intended, not as certain. */
+let simCache = null, simCacheKey = '';
+function previewOf(g) {
+  /* The key must include where the ball and the carrier ARE, because within a
+     drive the same three moves mean different things from a different position.
+     Keying only on the plan reused the first round's path for every later round. */
+  const key = JSON.stringify([
+    g.plan.A, g.carrier, g.n, g.round,
+    +g.ball.x.toFixed(2), +g.ball.y.toFixed(2),
+    +g.bodies.d.x.toFixed(2), +g.bodies.d.y.toFixed(2),
+  ]);
+  if (key === simCacheKey && simCache) return simCache;
+  simCacheKey = key;
+  simCache = simulatePlan(g, g.plan.A, [null, null, null], { ignoreDefender: true });
+  return simCache;
+}
+
+function simulatePlan(g, planA, planD, opts) {
+  const ignore = opts && opts.ignoreDefender;
+  const sim = {
+    ...g,
+    bodies: {},
+    trail: {},
+    ball: { ...g.ball },
+    score: { ...g.score },
+    plan: { A: planA, D: planD || [null, null, null] },
+    phase: 'play', t: 0, slice: -1, outcome: null,
+  };
+  for (const id of ['a1', 'a2', 'd', 'k']) {
+    sim.bodies[id] = { ...g.bodies[id], vx: 0, vy: 0, wantVx: 0, wantVy: 0 };
+    sim.trail[id] = [];
+  }
+  if (ignore) { sim.bodies.d.x = -30; sim.bodies.d.y = -30; }
+
+  sim.planLive = { A: effectivePlan(planA), D: effectivePlan(planD || [null, null, null]) };
+  beginSlice(sim, 0);
+
+  /* The slice each point belongs to, so an arrow can be cut where the move ends. */
+  const marks = [];
+  let launch = null;
+  let guard = 0;
+  while (sim.phase === 'play' && guard++ < 3000) {
+    const before = sim.slice;
+    const wasHeld = sim.ball.state === 'held';
+    tickRound(sim, 1 / 120);
+
+    /* The moment the ball leaves the foot. Taken here and not from the path,
+       because the carrier keeps running after he has struck it - reading the
+       path's last point gave a strike point up to a whole slice late, which aimed
+       every previewed shot from the wrong place. */
+    if (wasHeld && sim.ball.state !== 'held' && !launch) {
+      launch = {
+        x: sim.bodies[sim.carrier].x,
+        y: sim.bodies[sim.carrier].y,
+        kind: sim.ball.state,
+        at: sim.trail[sim.carrier].length,
+      };
+    }
+    if (sim.slice !== before) marks.push({ slice: sim.slice, at: sim.trail[sim.carrier].length });
+  }
+  /* Where the shot crosses the goal line, if it crosses it at all. This is the
+     ONE outcome the preview is allowed to state, because it is geometry and not a
+     prediction about a body. */
+  return {
+    outcome: sim.outcome,
+    path: sim.trail[sim.carrier].slice(),
+    marks,
+    launch,
+    strike: launch ? { x: launch.x, y: launch.y } : null,
+    ball: { x: sim.ball.x, y: sim.ball.y },
+  };
+}
+
+
+const cvs = document.getElementById('c');
+const ctx = cvs.getContext('2d');
+let fitDpr = 1, cssW = 0, cssH = 0;
+/* Pixels per world unit, and how many world units the window shows vertically. */
+let S = 1, VIEW = 28;
+
+/* The camera. It follows the ball, keeps a little more of the pitch ahead than
+   behind (you are attacking upward), and never shows outside the pitch.
+
+   While you are PLANNING it also has to show where the plan ends, or you are
+   drawing a route into a part of the pitch you cannot see. It frames the ball and
+   the end of the plan - NOT the goal line: including the goal made the span half
+   the pitch and the camera zoomed out until the players were specks. The goal line
+   is shown as a marker on the edge instead. */
+function cameraTarget(g) {
+  if (g.phase === 'plan') {
+    const sim = previewOf(g);
+    let far = g.ball.y;
+    for (const p of sim.path || []) far = Math.min(far, p[1]);
+    const near = Math.max(g.ball.y, g.bodies.a1.y, g.bodies.a2.y) + 2.5;
+
+    const view = VIEW;
+    let top = (near + far) / 2 - view / 2;
+    top = clamp(top, 0, Math.max(0, H - view));
+    return { y: top, view };
+  }
+
+  const view = VIEW;
+  if (view >= H) return { y: (H - view) / 2, view };
+
+  /* Frame the carrier AND the ball when both fit, and the carrier alone when they
+     do not. Following the ball alone left the screen empty after a shot - the ball
+     ends up near the goal while the man who struck it is twenty units behind, and
+     the next round starts from HIM. */
+  const me = g.bodies[g.carrier].y;
+  const by = g.ball.state === 'held' ? me : g.ball.y;
+  const lo = Math.min(me, by), hi = Math.max(me, by);
+  const focus = (hi - lo) <= view * 0.8 ? (lo + hi) / 2 : me;
+  return { y: clamp(focus - view * 0.55, 0, H - view), view };
+}
+
+function cameraY(g) {
+  return cameraTarget(g).y;
+}
+
+function fit() {
+  const wrap = document.querySelector('.wrap');
+  const box = cvs.parentElement;
+  const cs = getComputedStyle(wrap);
+  const pad = parseFloat(cs.paddingLeft) || 0;
+  const availW = Math.max(80, Math.min(wrap.clientWidth - pad * 2, 520));
+
+  /* ONE owner of the height. The plan, the type row and the button are fixed rows
+     that fit() measures; the field gets what is left, capped by the width. Two
+     rules claiming the same leftover height is how the field ends with a dead band
+     while the controls sit off-screen. */
+  let used = 0;
+  for (const sel of ['.top', '.drive', '.plan', '#go']) {
+    const el = document.querySelector(sel);
+    if (el) used += el.getBoundingClientRect().height + 8;
+  }
+  used += parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+
+  const room = Math.max(96, wrap.clientHeight - used);
+
+  /* The field is as wide as it can be; how many world units it shows vertically is
+     the leftover height times a zoom factor. That keeps one scale for both axes, so
+     circles stay circles, and lets the camera trade a little size for a lot more
+     pitch: at the width-fitted scale you saw 44% of the length and could not read
+     where the space was. The cap keeps a body from shrinking to a dot on a short
+     screen, which is the only thing the zoom must never do. */
+  const fw = availW;
+  const fh = Math.min(room, availW * (H / W));
+  S = fw / W;
+  VIEW = Math.min(H, Math.max(VIEW_MIN, (fh / S) * ZOOM), fh / MIN_SCALE);
+
+  cssW = fw; cssH = fh;
+  box.style.height = Math.ceil(fh + 2) + 'px';
+  cvs.style.width = Math.floor(fw) + 'px';
+  cvs.style.height = Math.floor(fh) + 'px';
+
+  const budget = 2.4e6;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  while (fw * dpr * fh * dpr > budget && dpr > 0.75) dpr -= 0.25;
+  fitDpr = dpr;
+  cvs.width = Math.round(fw * dpr);
+  cvs.height = Math.round(fh * dpr);
+}
+
+function draw(g, preview) {
+  /* ONE scale for both axes, so a circle stays a circle. The camera may zoom OUT
+     during planning to bring the goal in frame, and zooming out leaves margins at
+     the sides rather than cropping the pitch. */
+  const cam = cameraTarget(g);
+  const camY = g.camY == null ? cam.y : g.camY;
+  const view = cam.view;
+  const scale = Math.min(cvs.width / W, cvs.height / view);
+  const offX = (cvs.width - W * scale) / 2;
+  const X = wx => offX + wx * scale;
+  const Y = wy => (wy - camY) * scale;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+  ctx.fillStyle = '#0a0f15';
+  ctx.fillRect(0, 0, cvs.width, cvs.height);
+
+  /* the strip outside the pitch, so the window edge reads as off the field */
+  ctx.fillStyle = '#070a0e';
+  if (camY > 0) ctx.fillRect(0, 0, cvs.width, Math.max(0, Y(0)));
+  if (camY + VIEW < H) ctx.fillRect(0, Y(H), cvs.width, cvs.height - Y(H));
+
+  /* grass, faintly */
+  ctx.strokeStyle = '#141e29';
+  ctx.lineWidth = Math.max(1, fitDpr);
+  for (let x = 2; x < W; x += 2) {
+    ctx.beginPath(); ctx.moveTo(X(x), Math.max(0, Y(0))); ctx.lineTo(X(x), Math.min(cvs.height, Y(H))); ctx.stroke();
+  }
+  for (let y = 2; y < H; y += 2) {
+    const py = Y(y);
+    if (py < -2 || py > cvs.height + 2) continue;
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(cvs.width, py); ctx.stroke();
+  }
+
+  /* the penalty box, so distance to goal is legible */
+  ctx.strokeStyle = '#1e2c3a';
+  ctx.lineWidth = Math.max(1.5, fitDpr * 1.5);
+  ctx.strokeRect(X(10 - 6.2), Y(0), 12.4 * scale, 8 * scale);
+  ctx.strokeRect(X(10 - 3.4), Y(0), 6.8 * scale, 3.4 * scale);
+  ctx.beginPath();
+  ctx.arc(X(10), Y(8), 2.2 * scale, 0, Math.PI * 2);
+  ctx.stroke();
+
+  /* the mouth */
+  const gx0 = X(10 - GOAL_HALF), gx1 = X(10 + GOAL_HALF);
+  const mouthH = Math.max(5, 0.7 * scale);
+  ctx.fillStyle = 'rgba(224,176,85,.18)';
+  ctx.fillRect(gx0, Y(0), gx1 - gx0, mouthH);
+  ctx.strokeStyle = 'rgba(224,176,85,.85)';
+  ctx.lineWidth = Math.max(2, fitDpr * 2);
+  ctx.beginPath(); ctx.moveTo(gx0, Y(0)); ctx.lineTo(gx0, Y(0) + mouthH); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(gx1, Y(0)); ctx.lineTo(gx1, Y(0) + mouthH); ctx.stroke();
+
+  /* Everything after this is drawn in world coordinates times one scale, with the
+     camera as a translation. That is why the rest of the drawing code below can
+     keep saying `x * sx` and mean it. */
+  const sy = scale;
+  const sx = scale;
+  ctx.setTransform(1, 0, 0, 1, offX, -camY * scale);
+
+  /* The goal line, when it is off the top of the view: a marker on the edge so the
+     direction of the goal is never in doubt. Drawn BEFORE the camera transform,
+     because it is a screen-edge marker and not a thing on the pitch. */
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (Y(0) < -2) {
+    const gxa = X(10 - GOAL_HALF), gxb = X(10 + GOAL_HALF);
+    ctx.fillStyle = 'rgba(224,176,85,.9)';
+    ctx.fillRect(gxa, 0, gxb - gxa, Math.max(3, 3 * fitDpr));
+  }
+  if (Y(H) > cvs.height + 2) {
+    ctx.fillStyle = 'rgba(120,136,156,.5)';
+    ctx.fillRect(0, cvs.height - Math.max(2, 2 * fitDpr), cvs.width, Math.max(2, 2 * fitDpr));
+  }
+  ctx.setTransform(1, 0, 0, 1, offX, -camY * scale);
+
+  /* plan arrows, before play */
+  const shotMarks = [];
+  if (g.phase === 'plan') {
+    const eff = effectivePlan(g.plan.A);
+    const sim = previewOf(g);
+    const path = sim.path;
+
+    /* The path the carrier will actually take, from a dry run. */
+    if (path.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(path[0][0] * sx, path[0][1] * sy);
+      for (let i = 1; i < path.length; i++) ctx.lineTo(path[i][0] * sx, path[i][1] * sy);
+      ctx.strokeStyle = 'rgba(224,176,85,.85)';
+      ctx.lineWidth = Math.max(2, fitDpr * 2);
+      ctx.setLineDash([]);
+      ctx.stroke();
+    }
+
+    /* One arrow per move, from where that move begins to where it ends, so the
+       three decisions are legible on the pitch and not only in the cards. */
+    const start = g.bodies[g.carrier];
+    let cursor = { x: start.x, y: start.y };
+    for (let i = 0; i < SLICES; i++) {
+      const m = eff[i];
+      if (!m) break;
+
+      const carrying = (m.type === 'dribble' || m.type === 'fake');
+      const col = m.type === 'fake' ? 'rgba(224,176,85,.45)'
+                : carrying ? (i === active ? 'rgba(255,255,255,.9)' : 'rgba(224,176,85,.8)')
+                : m.type === 'shoot' ? 'rgba(255,255,255,.95)'
+                : 'rgba(224,176,85,.55)';
+      const dash = m.type === 'pass' ? [6, 5] : m.type === 'fake' ? [3, 4] : null;
+
+      if (carrying) {
+        const cut = sim.marks.find(k => k.slice === i + 1);
+        const endIdx = cut ? cut.at - 1 : path.length - 1;
+        const end = path[Math.max(0, endIdx)] || cursor;
+        arrow(cursor.x * sx, cursor.y * sy, end.x * sx, end.y * sy, col, dash,
+              1 + (i === active ? 1.2 : 0));
+        cursor = { x: end.x, y: end.y };
+      } else {
+        /* A struck ball leaves from the FEET AT THE MOMENT OF THE STRIKE, which is
+           read from the dry run rather than from the end of the path. */
+        const from = (sim.launch && sim.launch.kind === (m.type === 'shoot' ? 'shot' : 'pass'))
+          ? sim.launch : cursor;
+
+        /* A shot's arrow ends where the ball would cross the goal line, not at a
+           fixed length: a fixed length overshot the goal and drew a white streak
+           into the crowd, which reads as a wild shot even when it is on target. */
+        const line = m.type === 'shoot' ? aimLine(sim, m) : null;
+        const len = (m.type === 'shoot' ? shotSpeedOf(m.strength) : passSpeedOf(m.strength)) * SLICE * 0.6;
+        const tx = line ? line.x : from.x + Math.cos(rad(m.dir)) * len;
+        const ty = line ? 0 : from.y + Math.sin(rad(m.dir)) * len;
+
+        arrow(from.x * sx, from.y * sy, tx * sx, ty * sy, col, dash,
+              1.4 + (i === active ? 1.2 : 0));
+        if (line) {
+          /* Where the shot would cross the line. Collected and drawn AFTER the
+             camera transform is reset, because the goal is usually above the top of
+             the view and a marker drawn in world space would be off-screen. */
+          shotMarks.push({ x: line.x, crossY: 0, onTarget: line.onTarget });
+        }
+        cursor = { x: tx, y: ty };
+      }
+    }
+
+    /* The drag ghost, in canvas pixels. */
+    if (preview) arrow(preview.x0, preview.y0, preview.x1, preview.y1,
+                       'rgba(255,255,255,.55)', [4, 4], 2.2);
+
+    /* No result line. The preview states geometry (a dashed line to where the
+       shot would cross) and nothing else, because everything else depends on what
+       the defender chose - and it chose blind. */
+  }
+
+  /* The shot verdicts, on the top edge, in screen space. A marker drawn on the goal
+     line in world space is off the top of the view, because the goal is 56 units
+     away and the window shows 24. */
+  if (shotMarks.length) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const edge = Math.max(6, 7 * fitDpr);
+    for (const mk of shotMarks) {
+      const X2 = offX + mk.x * scale;
+      const col = mk.onTarget ? '#e0b055' : '#d67878';
+      ctx.beginPath();
+      ctx.moveTo(X2, edge); ctx.lineTo(X2, edge + Math.max(5, 6 * fitDpr));
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(2, 2.4 * fitDpr);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(X2, edge, Math.max(3, 3.6 * fitDpr), 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.font = '600 ' + Math.round(Math.max(9, 9.5 * fitDpr)) + 'px ui-sans-serif,system-ui,sans-serif';
+      ctx.textAlign = X2 > cvs.width * 0.72 ? 'right' : 'left';
+      ctx.fillStyle = col;
+      ctx.fillText(mk.onTarget ? 'on target' : 'wide',
+                   X2 + (X2 > cvs.width * 0.72 ? -7 : 7) * fitDpr,
+                   edge + Math.max(13, 15 * fitDpr));
+    }
+    ctx.setTransform(1, 0, 0, 1, offX, -camY * scale);
+  }
+
+  /* trails during play */
+  if (g.phase !== 'plan') {
+    for (const id of ['a1', 'a2', 'd']) {
+      const tr = g.trail[id];
+      if (!tr || tr.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(tr[0][0] * sx, tr[0][1] * sy);
+      for (let i = 1; i < tr.length; i++) ctx.lineTo(tr[i][0] * sx, tr[i][1] * sy);
+      ctx.strokeStyle = id === 'd' ? 'rgba(127,176,232,.55)' : 'rgba(224,176,85,.5)';
+      ctx.lineWidth = Math.max(1.4, fitDpr * 1.4);
+      ctx.stroke();
+    }
+  }
+
+  /* bodies */
+  const r = Math.max(7, BODY_R * sx * 1.45);
+  for (const id of ['a1', 'a2', 'd']) {
+    const b = g.bodies[id];
+    const px = b.x * sx, py = b.y * sy;
+    /* Culling must use the SCREEN position, not the world one. Testing the
+       untranslated value hid every player on a long pitch, because world*sx is
+       far larger than the canvas height even when the body is on screen. */
+    const screenY = py - camY * sx;
+    if (screenY < -60 || screenY > cvs.height + 60) continue;
+    const isDef = id === 'd';
+    const chosen = !isDef && id === g.carrier;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = isDef ? 'rgba(16,24,34,.95)' : '#e0b055';
+    ctx.fill();
+    ctx.strokeStyle = isDef ? '#7fb0e8' : (chosen ? '#fff6e0' : '#e0b055');
+    ctx.lineWidth = Math.max(2, fitDpr * (chosen ? 2.6 : 2));
+    ctx.stroke();
+    /* facing tick */
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + Math.cos(rad(b.face)) * r * 2.1, py + Math.sin(rad(b.face)) * r * 2.1);
+    ctx.strokeStyle = isDef ? 'rgba(127,176,232,.9)' : 'rgba(224,176,85,.95)';
+    ctx.lineWidth = Math.max(2, r * 0.34);
+    ctx.stroke();
+  }
+
+  /* the keeper, drawn as a wide body because that is what a keeper is */
+  const k = g.bodies.k;
+  const kw = Math.max(14, 1.5 * sx), kh = Math.max(8, 0.8 * sy);
+  ctx.fillStyle = '#7fb0e8';
+  ctx.strokeStyle = '#cfe4fb';
+  ctx.lineWidth = Math.max(1.5, fitDpr * 1.5);
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(k.x * sx - kw / 2, k.y * sy - kh / 2, kw, kh, 4);
+  else ctx.rect(k.x * sx - kw / 2, k.y * sy - kh / 2, kw, kh);
+  ctx.fill(); ctx.stroke();
+
+  /* the ball */
+  const b = g.ball;
+  const br = Math.max(4, 0.32 * sx * 1.5);
+  ctx.beginPath();
+  ctx.arc(b.x * sx, b.y * sy, br + 3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,.22)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(b.x * sx, b.y * sy, br, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(8,10,14,.9)';
+  ctx.lineWidth = Math.max(1.5, fitDpr * 1.5);
+  ctx.stroke();
+}
+
+function arrow(x0, y0, x1, y1, col, dash, w) {
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (len < 4) return;
+  ctx.save();
+  ctx.strokeStyle = col;
+  ctx.lineWidth = Math.max(1.6, fitDpr * w);
+  if (dash) ctx.setLineDash(dash.map(d => d * fitDpr));
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const head = Math.max(5, Math.min(11, len * 0.22));
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - Math.cos(a - 0.45) * head, y1 - Math.sin(a - 0.45) * head);
+  ctx.lineTo(x1 - Math.cos(a + 0.45) * head, y1 - Math.sin(a + 0.45) * head);
+  ctx.closePath();
+  ctx.fillStyle = col;
+  ctx.fill();
+  ctx.restore();
+}
+
+/* =========================================================================
+   the screen
+   ========================================================================= */
+
+const $ = id => document.getElementById(id);
+let G = newRound(1);
+let preview = null;
+
+const MOVES = 5;
+let lastPlanH = 0;
+const OUTCOME = {
+  goal:    { t: 'Goal.',          b: 'The ball is in the net.' },
+  saved:   { t: 'Saved.',         b: 'The keeper got across.' },
+  wide:    { t: 'Wide.',          b: 'It went past the post.' },
+  tackled: { t: 'Taken off you.', b: 'The defender read it.' },
+  held:    { t: 'Held.',          b: 'Three moves gone, no shot away.' },
+  out:     { t: 'Out of play.',   b: 'The ball ran away from you.' },
+};
+
+function repaint() {
+  const eff = effectivePlan(G.plan.A);
+  const host = $('plan');
+  host.innerHTML = '';
+
+  for (let i = 0; i < SLICES; i++) {
+    const a = G.plan.A[i], e = eff[i];
+    const editing = i === active && G.phase === 'plan';
+    const el = document.createElement('div');
+    el.className = 'card';
+    if (!a) el.classList.add('empty');
+    if (e && e.type === 'fake') el.classList.add('fake');
+    if (editing) el.classList.add('on');
+
+    /* The row's summary. Tapping anywhere on it opens that move for editing, so
+       there is no separate control to find. */
+    const head = document.createElement('div');
+    head.className = 'head';
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = String(i + 1);
+    const ty = document.createElement('span'); ty.className = 'ty';
+    const show = e || a;
+    ty.textContent = show ? (NAME[show.type] || show.type) : 'Tap to choose';
+    const ar = document.createElement('span'); ar.className = 'ar';
+    ar.textContent = show ? arrowFor(show.dir) : '·';
+    const st = document.createElement('span'); st.className = 'st';
+    st.textContent = show ? strengthLabel(show.type, show.strength) : '';
+    head.append(n, ty, ar, st);
+    head.onclick = () => {
+      if (G.phase !== 'plan') return;
+      active = i;
+      repaint();
+    };
+    el.append(head);
+
+    /* The editor, inside the move it edits. */
+    if (editing) {
+      const body = document.createElement('div');
+      body.className = 'body';
+
+      const kinds = document.createElement('div');
+      kinds.className = 'kinds';
+      for (const t of ['dribble', 'pass', 'shoot']) {
+        const b = document.createElement('button');
+        b.textContent = NAME[t];
+        if (show && show.type === t) b.classList.add('on');
+        b.onclick = ev => { ev.stopPropagation(); setType(G, i, t); };
+        kinds.append(b);
+      }
+      body.append(kinds);
+
+      const say = document.createElement('div');
+      say.className = 'say';
+      if (!show) {
+        say.innerHTML = 'Pick a type, then <b>drag on the pitch</b>: the way you drag is the direction, and how far is the strength.';
+      } else if (show.type === 'dribble') {
+        say.innerHTML = show.strength >= 1
+          ? 'Drag on the pitch. A <b>run</b> is fast, and it locks move ' + (i + 2) +
+            ' to 45° either side. A short drag is a walk instead.'
+          : 'Drag on the pitch. A <b>walk</b> is slower and you can turn anywhere ' +
+            'next. Drag further out for a run, which locks move ' + (i + 2) + '.';
+      } else if (show.type === 'pass') {
+        say.innerHTML = 'Drag on the pitch. Aim within 42° of your teammate and it goes to him; anywhere else and it goes into space.';
+      } else if (show.type === 'shoot') {
+        say.innerHTML = 'Drag on the pitch. The marker at the top edge shows where the shot would cross the goal line, and turns red outside the mouth.';
+      } else if (show.type === 'fake') {
+        say.innerHTML = 'A fake, because a pass follows the shot. The keeper dives at the shot you did not take.';
+      }
+      body.append(say);
+
+      if (show && show.type === 'dribble') {
+        /* Two gears, as two buttons. A dragged strength on a carry was a number
+           nobody could see the effect of; a named choice is one tap and it says
+           what it costs. */
+        const gears = document.createElement('div');
+        gears.className = 'kinds gears';
+        for (const [lvl, name] of [[0.5, 'Walk'], [1, 'Run']]) {
+          const b = document.createElement('button');
+          b.textContent = name;
+          if (Math.abs(show.strength - lvl) < 0.01) b.classList.add('on');
+          b.onclick = ev => {
+            ev.stopPropagation();
+            show.strength = lvl;
+            repaint();
+          };
+          gears.append(b);
+        }
+        body.append(gears);
+      } else if (show && show.type !== 'fake') {
+        const meter = document.createElement('div');
+        meter.className = 'meter';
+        const fill = document.createElement('i');
+        fill.style.width = Math.round(show.strength * 100) + '%';
+        meter.append(fill);
+        body.append(meter);
+      }
+
+      if (show && show.type === 'pass') {
+        const bend = document.createElement('div');
+        bend.className = 'bend';
+        const l = document.createElement('button');
+        l.textContent = '◀ bend left';
+        l.classList.toggle('on', (show.bend || 0) < 0);
+        l.onclick = ev => { ev.stopPropagation(); setBend(G, i, -1); };
+        const r = document.createElement('button');
+        r.textContent = 'bend right ▶';
+        r.classList.toggle('on', (show.bend || 0) > 0);
+        r.onclick = ev => { ev.stopPropagation(); setBend(G, i, 1); };
+        bend.append(l, r);
+        body.append(bend);
+      }
+
+      /* Notes that explain a rule where it bites. */
+      if (a && e && a.dir !== e.dir) {
+        const note = document.createElement('div');
+        note.className = 'note';
+        note.textContent = 'Aim held to 45° by move ' + i + ': a strong move cannot turn sharply.';
+        body.append(note);
+      }
+
+      el.append(body);
+    }
+
+    host.append(el);
+  }
+
+  const ready = planComplete(G.plan) && G.phase === 'plan';
+  $('go').disabled = G.phase === 'over' ? false : !ready;
+  $('go').textContent = G.phase === 'over'
+    ? (driveOver(G) ? 'Next drive' : 'Next round')
+    : 'Play the round';
+
+  $('sg').textContent = G.score.goals;
+  $('ss').textContent = G.score.stops;
+
+  $('driveLabel').innerHTML = 'Drive <b>' + G.n + '</b> of ' + MOVES;
+  $('roundLabel').innerHTML = 'Round <b>' + G.round + '</b> of ' + DRIVE_ROUNDS;
+  /* the drive bar: how far up the pitch the BALL is */
+  $('driveFill').style.width =
+    Math.round(clamp(1 - G.ball.y / H, 0, 1) * 100) + '%';
+
+  $('who').innerHTML = G.phase === 'play'
+    ? 'Playing'
+    : G.phase === 'over'
+      ? (driveOver(G) ? 'Drive over' : 'Round over')
+      : 'Plan your moves';
+
+  /* The plan's height depends on WHICH card is open, because the open one carries
+     its editor inside it. So the field must be re-fitted when that changes, or the
+     bottom card is pushed off the screen. Guarded by a height comparison so a drag
+     (which repaints every pointermove) does not reallocate the canvas repeatedly,
+     which is exactly the per-frame resize that once cost the whole frame budget. */
+  requestAnimationFrame(() => {
+    const h = host.getBoundingClientRect().height;
+    if (Math.abs(h - lastPlanH) > 2) { lastPlanH = h; fit(); }
+  });
+}
+
+function paintTypes() {
+  /* The type buttons live inside the active card now, and repaint() builds them,
+     so there is nothing to sync here. Kept as the one place to call after an edit
+     so every caller keeps working. */
+}
+
+/* ---- dragging on the pitch ----
+   Direction and strength in one gesture: where you push, and how far. That is the
+   same gesture the last build used, and it removes a slider from the screen. */
+let drag = null;
+
+cvs.addEventListener('pointerdown', e => {
+  if (G.phase !== 'plan') return;
+  drag = { x0: e.clientX, y0: e.clientY, moved: false };
+  try { cvs.setPointerCapture(e.pointerId); } catch (err) {}
+});
+
+cvs.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  const d = Math.hypot(dx, dy);
+  if (d < 6) return;
+  drag.moved = true;
+  const ang = Math.atan2(dy, dx) / DEG;
+  const strength = levelOf(clamp(d / (cssW * 0.42), 0, 1));
+  setAim(G, active, ang, strength);
+  /* The ghost arrow is the drag itself, in canvas pixels. */
+  const px = previewFromLocal({ clientX: drag.x0, clientY: drag.y0 });
+  const py = previewFromLocal(e);
+  preview = { x0: px.x, y0: px.y, x1: py.x, y1: py.y };
+  draw(G, preview);
+});
+
+cvs.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const wasDrag = drag.moved;
+  drag = null;
+  preview = null;
+  if (!wasDrag) { draw(G); return; }
+  /* Advance to the next unfinished move, so planning is one drag after another. */
+  const next = G.plan.A.findIndex(m => !m);
+  active = next >= 0 ? next : Math.min(SLICES - 1, active);
+  repaint();
+  draw(G);
+});
+
+cvs.addEventListener('pointercancel', () => { drag = null; preview = null; repaint(); draw(G); });
+
+/* The preview must be in canvas pixels, and a pointer event is in CSS pixels. */
+function previewFromLocal(e) {
+  const r = cvs.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (cvs.width / r.width),
+    y: (e.clientY - r.top) * (cvs.height / r.height),
+  };
+}
+
+/* The type buttons are built inside the active card by repaint(), so there is no
+   separate row to wire here. */
+
+$('go').addEventListener('click', () => {
+  if (G.phase === 'over') { nextRound(); return; }
+  if (!planComplete(G.plan)) return;
+  startPlay();
+});
+
+/* ---- the loop ---- */
+
+let last = 0;
+function frame(now) {
+  if (!last) last = now;
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.2) dt = 0.2;
+
+  if (G.phase === 'play') {
+    /* Fixed steps so the simulation does not depend on the frame rate: a phone at
+       60Hz and one at 120Hz must resolve the same plan the same way. */
+    let acc = dt;
+    while (acc > 0 && G.phase === 'play') {
+      const step = Math.min(1 / 120, acc);
+      tickRound(G, step);
+      acc -= step;
+    }
+    if (G.phase === 'over') showResult();
+    draw(G);
+  } else {
+    draw(G, preview);
+  }
+
+  /* The camera eases toward its target rather than snapping, so a long run does
+     not jerk the whole pitch once per slice. */
+  const want = cameraY(G);
+  G.camY = G.camY + (want - G.camY) * Math.min(1, dt * 9);
+
+  requestAnimationFrame(frame);
+}
+
+function startPlay() {
+  G.plan.D = planDefender(G, Math.random);
+  beginPlay(G);
+  repaint();
+  $('go').disabled = true;
+}
+
+function showResult() {
+  /* A round that made progress but did not finish the drive is not a result card:
+     it is the next planning round. Only the end of a drive stops the game, which
+     is what makes a drive feel like one attack rather than five separate ones. */
+  if (!driveOver(G)) {
+    $('over').classList.add('hidden');
+    repaint();          /* the button must now say "Next round", not "Play" */
+    return;
+  }
+  const o = OUTCOME[G.outcome] || { t: 'Round over.', b: '' };
+  $('overTitle').textContent = o.t;
+  $('overBody').textContent = o.b + ' (' + G.score.goals + ' goals, ' +
+    G.score.stops + ' stopped)';
+  $('next').textContent = G.n >= MOVES ? 'See the result' : 'Next drive';
+  $('over').classList.remove('hidden');
+  repaint();
+}
+
+function nextRound() {
+  $('over').classList.add('hidden');
+
+  /* Not over: another planning round of the same drive, from where the ball is. */
+  if (!driveOver(G)) {
+    nextPlanningRound(G);
+    active = firstUnfilled();
+    repaint();
+    draw(G);
+    return;
+  }
+
+  if (G.n >= MOVES) { finishMatch(); return; }
+  G = newRound(G.n + 1, G.score);
+  active = 0;
+  repaint();
+  draw(G);
+}
+
+function firstUnfilled() {
+  const i = G.plan.A.findIndex(m => !m);
+  return i >= 0 ? i : 0;
+}
+
+function finishMatch() {
+  const won = G.score.goals > G.score.stops;
+  $('overTitle').textContent = won ? 'You beat the defence.' : 'The defence held.';
+  $('overBody').textContent = G.score.goals + ' goals from ' + MOVES + ' drives.';
+  $('next').textContent = 'Play again';
+  $('over').classList.remove('hidden');
+  $('next').onclick = () => {
+    $('over').classList.add('hidden');
+    $('next').textContent = 'Next drive';
+    $('next').onclick = nextRound;
+    G = newRound(1, { goals: 0, stops: 0 });
+    active = 0;
+    repaint(); draw(G);
+  };
+}
+
+/* ---- boot ---- */
+
+$('next').onclick = nextRound;
+
+$('start').addEventListener('click', () => {
+  $('door').classList.add('hidden');
+  fit();
+  repaint();
+  draw(G);
+});
+
+/* The stamp must come from BUILD, not from the markup: the door said "build 1"
+   while the file was build 2, so the one thing that exists to tell you which
+   build you are running was wrong. */
+$('build').textContent = 'build ' + BUILD;
+
+addEventListener('resize', () => { fit(); draw(G); });
+addEventListener('orientationchange', () => setTimeout(() => { fit(); draw(G); }, 250));
+
+fit();
+repaint();
+draw(G);
+requestAnimationFrame(frame);
+
+/* A test hook: top-level let/const are not properties of window. */
+window.__moves = {
+  get G() { return G; },
+  newRound, effectivePlan, beginPlay, tickRound, planDefender, simulatePlan,
+  previewDefenderPlan, previewOf,
+  speedOf, defSpeedOf, passSpeedOf, shotSpeedOf, snapDir, levelOf,
+  setType, setAim, setBend, repaint, beginSlice,
+  get active() { return active; }, set active(v) { active = v; },
+  SLICE, SLICES, HIGH, DELTA, W, H, GOAL_HALF, REACH, KEEPER_Y,
+};</script>
+</body>
+</html>
