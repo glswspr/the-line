@@ -1589,8 +1589,11 @@ function repaint() {
           if (Math.abs(show.strength - lvl) < 0.01) b.classList.add('on');
           b.onclick = ev => {
             ev.stopPropagation();
-            show.strength = lvl;
-            repaint();
+            /* Write to the AUTHORED plan, not to `show`: `show` is the effective
+               move, a copy produced by effectivePlan(), so writing to it changed
+               nothing and the gear button looked dead. */
+            const own = G.plan.A[i];
+            if (own) { own.strength = lvl; repaint(); }
           };
           gears.append(b);
         }
